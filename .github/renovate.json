@@ -1,31 +1,67 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "config:recommended",
-    "security:minimumReleaseAgeNpm"
+    "config:recommended"
   ],
+  "schedule": [
+    "before 6am on Monday"
+  ],
+  "minimumReleaseAge": "3 days",
   "prHourlyLimit": 0,
-  "prConcurrentLimit": 5,
-  "rangeStrategy": "bump",
+  "prConcurrentLimit": 10,
+  "rangeStrategy": "auto",
   "labels": [
     "dependencies"
   ],
+  "vulnerabilityAlerts": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on Monday"
+    ]
+  },
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
   "packageRules": [
     {
-      "description": "Automerge linters",
-      "extends": [
-        "packages:linters"
+      "description": "Group non-major GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
       ],
-      "automerge": true
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "github-actions (non-major)"
     },
     {
-      "description": "Automerge TS types",
-      "automerge": true,
-      "rebaseWhen": "conflicted",
-      "matchPackageNames": [
-        "@types/{/,}**"
-      ]
+      "description": "Group non-major npm devDependencies updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "npm devDependencies (non-major)"
+    },
+    {
+      "description": "Group non-major Go module updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "go modules (non-major)"
     }
   ]
 }

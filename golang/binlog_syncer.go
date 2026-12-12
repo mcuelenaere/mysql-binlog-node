@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-mysql-org/go-mysql/canal"
 	"github.com/go-mysql-org/go-mysql/mysql"
-	"github.com/go-mysql-org/go-mysql/replication"
 	"github.com/go-mysql-org/go-mysql/schema"
 )
 
@@ -36,25 +35,10 @@ type MysqlBinlogChangeEvent struct {
 }
 
 type canalEventHandler struct {
+	canal.DummyEventHandler
 	canal  *canal.Canal
 	events chan<- MysqlBinlogChangeEvent
 	errors chan<- error
-}
-
-func (eh *canalEventHandler) OnRotate(_ *replication.EventHeader, _ *replication.RotateEvent) error {
-	return nil
-}
-
-func (eh *canalEventHandler) OnTableChanged(_ *replication.EventHeader, _ string, _ string) error {
-	return nil
-}
-
-func (eh *canalEventHandler) OnDDL(_ *replication.EventHeader, _ mysql.Position, _ *replication.QueryEvent) error {
-	return nil
-}
-
-func (eh *canalEventHandler) OnRowsQueryEvent(_ *replication.RowsQueryEvent) error {
-	return nil
 }
 
 type ErrorWithBinlogPosition struct {
@@ -183,18 +167,6 @@ func (eh *canalEventHandler) OnRow(event *canal.RowsEvent) error {
 	}
 	eh.events <- changeEvent
 
-	return nil
-}
-
-func (eh *canalEventHandler) OnXID(_ *replication.EventHeader, _ mysql.Position) error {
-	return nil
-}
-
-func (eh *canalEventHandler) OnGTID(_ *replication.EventHeader, _ mysql.BinlogGTIDEvent) error {
-	return nil
-}
-
-func (eh *canalEventHandler) OnPosSynced(_ *replication.EventHeader, _ mysql.Position, _ mysql.GTIDSet, _ bool) error {
 	return nil
 }
 
