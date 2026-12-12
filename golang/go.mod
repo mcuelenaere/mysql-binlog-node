@@ -1,6 +1,6 @@
 module mysql-binlog
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/go-mysql-org/go-mysql v1.13.0
