@@ -122,9 +122,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '>=26.15.0'
-          registry-url: 'https://registry.npmjs.org'
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
           name: build
-      - run: npm publish
+      - run: npm stage publish
