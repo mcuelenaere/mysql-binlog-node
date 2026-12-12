@@ -36,9 +36,20 @@ type MysqlBinlogChangeEvent struct {
 
 type canalEventHandler struct {
 	canal.DummyEventHandler
-	canal  *canal.Canal
-	events chan<- MysqlBinlogChangeEvent
-	errors chan<- error
+	canal          *canal.Canal
+	syncedPosition func() mysql.Position
+	events         chan<- MysqlBinlogChangeEvent
+	errors         chan<- error
+}
+
+func (eh *canalEventHandler) getSyncedPosition() mysql.Position {
+	if eh.syncedPosition != nil {
+		return eh.syncedPosition()
+	}
+	if eh.canal != nil {
+		return eh.canal.SyncedPosition()
+	}
+	return mysql.Position{}
 }
 
 type ErrorWithBinlogPosition struct {
@@ -58,7 +69,7 @@ func NewErrorWithBinlogPosition(message string, binlogPosition MysqlBinlogPositi
 }
 
 func (eh *canalEventHandler) OnRow(event *canal.RowsEvent) error {
-	binlogPosition := eh.canal.SyncedPosition()
+	binlogPosition := eh.getSyncedPosition()
 	mysqlBinLogPosition := MysqlBinlogPosition{
 		Name:     binlogPosition.Name,
 		Position: binlogPosition.Pos,
@@ -83,7 +94,12 @@ func (eh *canalEventHandler) OnRow(event *canal.RowsEvent) error {
 					return nil, NewErrorWithBinlogPosition("Received binlog event for enum, but could not parse the value as int64", mysqlBinLogPosition)
 				}
 
-				if int(enumValue) > len(column.EnumValues) {
+				if enumValue == 0 {
+					parsedRow[column.Name] = ""
+					continue
+				}
+
+				if enumValue < 0 || enumValue > int64(len(column.EnumValues)) {
 					return nil, NewErrorWithBinlogPosition("Received binlog event for enum, but the int value is out of range", mysqlBinLogPosition)
 				}
 
@@ -104,13 +120,18 @@ func (eh *canalEventHandler) OnRow(event *canal.RowsEvent) error {
 					return nil, NewErrorWithBinlogPosition("Received binlog event for set, but could not parse the value as int64", mysqlBinLogPosition)
 				}
 
-				if setValue >= (1 << uint(len(column.SetValues))) {
+				if setValue < 0 {
 					return nil, NewErrorWithBinlogPosition("Received binlog event for set, but the int value is out of range", mysqlBinLogPosition)
 				}
 
-				setValues := make([]string, 0, bits.OnesCount(uint(setValue)))
-				for i := 0; i < len(column.SetValues); i++ {
-					if setValue&(1<<uint(i)) != 0 {
+				uSetValue := uint64(setValue)
+				if len(column.SetValues) < 64 && uSetValue >= (uint64(1)<<uint(len(column.SetValues))) {
+					return nil, NewErrorWithBinlogPosition("Received binlog event for set, but the int value is out of range", mysqlBinLogPosition)
+				}
+
+				setValues := make([]string, 0, bits.OnesCount64(uSetValue))
+				for i := 0; i < len(column.SetValues) && i < 64; i++ {
+					if uSetValue&(uint64(1)<<uint(i)) != 0 {
 						setValues = append(setValues, column.SetValues[i])
 					}
 				}
@@ -124,48 +145,69 @@ func (eh *canalEventHandler) OnRow(event *canal.RowsEvent) error {
 		return parsedRow, nil
 	}
 
-	changeEvent := MysqlBinlogChangeEvent{
-		BinlogPosition: mysqlBinLogPosition,
-		Table: MysqlBinlogTable{
-			Schema: event.Table.Schema,
-			Name:   event.Table.Name,
-		},
+	table := MysqlBinlogTable{
+		Schema: event.Table.Schema,
+		Name:   event.Table.Name,
 	}
 
 	switch event.Action {
 	case canal.InsertAction:
-		var err error
-		changeEvent.Insert, err = parseRow(event.Rows[0])
-		if err != nil {
-			eh.errors <- err
-			return nil
+		for _, row := range event.Rows {
+			parsedRow, err := parseRow(row)
+			if err != nil {
+				eh.errors <- err
+				return nil
+			}
+
+			eh.events <- MysqlBinlogChangeEvent{
+				BinlogPosition: mysqlBinLogPosition,
+				Table:          table,
+				Insert:         parsedRow,
+			}
 		}
 	case canal.UpdateAction:
-		oldRow, err := parseRow(event.Rows[0])
-		if err != nil {
-			eh.errors <- err
+		if len(event.Rows)%2 != 0 {
+			eh.errors <- NewErrorWithBinlogPosition("Received update binlog event with odd number of rows", mysqlBinLogPosition)
 			return nil
 		}
 
-		newRow, err := parseRow(event.Rows[1])
-		if err != nil {
-			eh.errors <- err
-			return nil
-		}
+		for i := 0; i+1 < len(event.Rows); i += 2 {
+			oldRow, err := parseRow(event.Rows[i])
+			if err != nil {
+				eh.errors <- err
+				return nil
+			}
 
-		changeEvent.Update = &MysqlBinlogRowUpdate{
-			Old: oldRow,
-			New: newRow,
+			newRow, err := parseRow(event.Rows[i+1])
+			if err != nil {
+				eh.errors <- err
+				return nil
+			}
+
+			eh.events <- MysqlBinlogChangeEvent{
+				BinlogPosition: mysqlBinLogPosition,
+				Table:          table,
+				Update: &MysqlBinlogRowUpdate{
+					Old: oldRow,
+					New: newRow,
+				},
+			}
 		}
 	case canal.DeleteAction:
-		var err error
-		changeEvent.Delete, err = parseRow(event.Rows[0])
-		if err != nil {
-			eh.errors <- err
-			return nil
+		for _, row := range event.Rows {
+			parsedRow, err := parseRow(row)
+			if err != nil {
+				eh.errors <- err
+				return nil
+			}
+
+			eh.events <- MysqlBinlogChangeEvent{
+				BinlogPosition: mysqlBinLogPosition,
+				Table:          table,
+				Delete:         parsedRow,
+			}
 		}
 	}
-	eh.events <- changeEvent
 
 	return nil
 }
