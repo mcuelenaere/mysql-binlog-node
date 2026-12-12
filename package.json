@@ -2,7 +2,10 @@
     "main": "dist/binding.js",
     "types": "dist/binding.d.ts",
     "scripts": {
-        "test": "jest",
+        "test": "jest tests/binding.test.js",
+        "test:go": "node scripts/test_golang.js",
+        "test:integration": "node scripts/test_integration.js",
+        "test:package": "node scripts/test_package.js",
         "build": "npm run build:golang && npm run build:js",
         "build:js": "tsc",
         "build:golang": "node scripts/build_golang.js",
@@ -11,7 +14,10 @@
     "name": "go-mysql-js",
     "version": "0.3.4",
     "description": "MySQL connector & binlog parser",
-    "keywords": ["mysql", "binlog"],
+    "keywords": [
+        "mysql",
+        "binlog"
+    ],
     "dependencies": {
         "debug": "^4.4.3"
     },
@@ -19,6 +25,7 @@
         "@types/debug": "^4.1.13",
         "@types/node": "^26.6.12",
         "jest": "^30.5.2",
+        "mysql2": "^3.26.6",
         "typescript": "^7.0.2"
     },
     "files": [
