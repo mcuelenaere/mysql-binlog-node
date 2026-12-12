@@ -23,6 +23,47 @@ type MysqlBinlogConfig struct {
 	BinlogPosition *mysql.Position
 }
 
+func (c *MysqlBinlogConfig) UnmarshalJSON(data []byte) error {
+	type rawPosition struct {
+		Name     string  `json:"name"`
+		Position *uint32 `json:"position"`
+		Pos      *uint32 `json:"pos"`
+	}
+	type rawConfig struct {
+		Hostname       string       `json:"hostname"`
+		Port           uint16       `json:"port"`
+		Username       string       `json:"username"`
+		Password       string       `json:"password"`
+		TableRegexes   []string     `json:"tableRegexes"`
+		BinlogPosition *rawPosition `json:"binlogPosition"`
+	}
+
+	var raw rawConfig
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	c.Hostname = raw.Hostname
+	c.Port = raw.Port
+	c.Username = raw.Username
+	c.Password = raw.Password
+	c.TableRegexes = raw.TableRegexes
+	c.BinlogPosition = nil
+	if raw.BinlogPosition != nil {
+		var pos uint32
+		if raw.BinlogPosition.Position != nil {
+			pos = *raw.BinlogPosition.Position
+		} else if raw.BinlogPosition.Pos != nil {
+			pos = *raw.BinlogPosition.Pos
+		}
+		c.BinlogPosition = &mysql.Position{
+			Name: raw.BinlogPosition.Name,
+			Pos:  pos,
+		}
+	}
+	return nil
+}
+
 type UnknownMessage struct {
 	Type string `json:"type"`
 }

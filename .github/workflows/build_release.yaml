@@ -24,7 +24,9 @@ jobs:
         with:
           node-version: '>=26.15.0'
       - run: npm ci
+      - run: npm run test:go
       - run: npm run build
+      - run: npm run test:package
       - uses: actions/upload-artifact@v7
         with:
           name: build
@@ -41,13 +43,56 @@ jobs:
         target:
           - name: macos
             os: macos-latest
-          - name: linux
+            node: '>=26.15.0'
+          - name: linux-node26
             os: ubuntu-latest
+            node: '>=26.15.0'
+          - name: linux-node24
+            os: ubuntu-latest
+            node: '24'
+          - name: linux-node22
+            os: ubuntu-latest
+            node: '22'
           - name: windows
             os: windows-latest
+            node: '>=26.15.0'
     runs-on: ${{ matrix.target.os }}
     permissions:
       contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.target.node }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: build
+      - run: npm ci
+      - run: npm test
+
+  integration:
+    needs: build
+    strategy:
+      matrix:
+        mysql-version:
+          - '8.0'
+          - '8.4'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:${{ matrix.mysql-version }}
+        env:
+          MYSQL_ROOT_PASSWORD: testpassword
+          MYSQL_DATABASE: testdb
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ptestpassword --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -57,10 +102,16 @@ jobs:
         with:
           name: build
       - run: npm ci
-      - run: npm test
+      - run: npm run test:integration
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: 3306
+          MYSQL_USER: root
+          MYSQL_PASSWORD: testpassword
+          MYSQL_DATABASE: testdb
 
   release:
-    needs: test
+    needs: [ test, integration ]
     runs-on: ubuntu-latest
     if: github.event_name == 'release'
     permissions:

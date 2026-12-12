@@ -66,6 +66,7 @@ function _discoverGoBinary() {
 class MysqlBinlog extends EventEmitter {
     private _process: ChildProcess;
     private _readline: readline.ReadLine;
+    private _closePromise?: Promise<void>;
 
     private constructor(config: Config, process: ChildProcess) {
         super();
@@ -159,16 +160,19 @@ class MysqlBinlog extends EventEmitter {
         });
     }
 
-    public async close(): Promise<void> {
-        if (this._process.exitCode !== null) {
+    public close(): Promise<void> {
+        if (this._closePromise) {
+            return this._closePromise;
+        }
+        if (this._process.exitCode !== null || this._process.signalCode !== null) {
             // do not try to kill the process multiple times
-            return;
+            return Promise.resolve();
         }
 
         this.emit('beforeClose');
         this._readline.close();
         this._process.kill();
-        return new Promise((resolve, reject) => {
+        this._closePromise = new Promise((resolve, reject) => {
             this._process.once('error', (err) => {
                 reject(err);
             });
@@ -176,6 +180,7 @@ class MysqlBinlog extends EventEmitter {
                 resolve(undefined);
             });
         });
+        return this._closePromise;
     }
 
     public on(name: 'event', listener: (event: BinlogEvent) => void): this;
