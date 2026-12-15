@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -237,6 +240,22 @@ type MysqlBinlogSyncer struct {
 	loggingEvents chan string
 }
 
+// newTLSConfig verifies the server certificate against ca (the system roots if
+// empty) and serverName (the hostname if empty).
+func newTLSConfig(c MysqlBinlogTLSConfig, hostname string) (*tls.Config, error) {
+	tlsConfig := &tls.Config{ServerName: c.ServerName}
+	if tlsConfig.ServerName == "" {
+		tlsConfig.ServerName = hostname
+	}
+	if c.CA != "" {
+		tlsConfig.RootCAs = x509.NewCertPool()
+		if !tlsConfig.RootCAs.AppendCertsFromPEM([]byte(c.CA)) {
+			return nil, errors.New("tls.ca contains no valid PEM certificate")
+		}
+	}
+	return tlsConfig, nil
+}
+
 func NewSyncer(config MysqlBinlogConfig) (*MysqlBinlogSyncer, error) {
 	loggingEvents := make(chan string, 100)
 
@@ -249,6 +268,13 @@ func NewSyncer(config MysqlBinlogConfig) (*MysqlBinlogSyncer, error) {
 	canalCfg.ParseTime = true
 	canalCfg.Dump = canal.DumpConfig{}
 	canalCfg.Logger = newChannelLogger(loggingEvents, &slog.HandlerOptions{Level: slog.LevelInfo})
+	if config.TLS != nil {
+		tlsConfig, err := newTLSConfig(*config.TLS, config.Hostname)
+		if err != nil {
+			return nil, err
+		}
+		canalCfg.TLSConfig = tlsConfig
+	}
 
 	c, err := canal.NewCanal(canalCfg)
 	if err != nil {

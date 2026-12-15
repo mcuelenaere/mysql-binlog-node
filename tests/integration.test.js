@@ -1,4 +1,5 @@
 const mysql = require('mysql2/promise');
+const tls = require('tls');
 const { default: MysqlBinlog } = require('../dist/binding.js');
 
 const MYSQL_CONFIG = {
@@ -113,6 +114,12 @@ describe('MysqlBinlog (MySQL integration)', () => {
                 tableRegexes: [`${MYSQL_CONFIG.database}\\..*`],
             })
         ).rejects.toThrow(/Access denied/i);
+    });
+
+    test('connects over TLS and rejects a server certificate it cannot verify', async () => {
+        await expect(
+            createSyncer({ tls: { ca: tls.rootCertificates[0] } })
+        ).rejects.toThrow(/tls: failed to verify certificate/);
     });
 
     test('streams INSERT, UPDATE, and DELETE events with table metadata and binlogPosition', async () => {

@@ -39,3 +39,16 @@ main().catch(err => {
     process.exit(1);
 });
 ```
+
+## TLS
+
+Pass `tls` to connect over TLS. The server certificate is always verified: against the CA certificates in `ca` (PEM, defaults to the system roots) and against `serverName` (defaults to `hostname`).
+
+```js
+let syncer = await MysqlBinlog.create({
+    // ...
+    tls: {
+        ca: fs.readFileSync('/path/to/ca.pem', 'utf8'),
+    },
+});
+```

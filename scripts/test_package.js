@@ -122,9 +122,10 @@ MysqlBinlog.create({
         const consumerTs = path.join(consumerDir, 'consumer.ts');
         fs.writeFileSync(
             consumerTs,
-            `import MysqlBinlog, { BinlogEvent, BinlogPosition, Config, ErrorWithBinLogPosition } from 'go-mysql-js';
+            `import MysqlBinlog, { BinlogEvent, BinlogPosition, Config, ErrorWithBinLogPosition, TlsConfig } from 'go-mysql-js';
 
 async function check(pos: BinlogPosition) {
+    const tls: TlsConfig = { ca: '-----BEGIN CERTIFICATE-----', serverName: 'db.example.com' };
     const cfg: Config = {
         hostname: '127.0.0.1',
         port: 3306,
@@ -132,6 +133,7 @@ async function check(pos: BinlogPosition) {
         password: 'pw',
         tableRegexes: ['app\\\\.users'],
         binlogPosition: pos,
+        tls,
     };
     const syncer = await MysqlBinlog.create(cfg);
     syncer.on('event', (event: BinlogEvent) => {
