@@ -1,3 +1,4 @@
+const fs = require('fs');
 const mysql = require('mysql2/promise');
 const tls = require('tls');
 const { default: MysqlBinlog } = require('../dist/binding.js');
@@ -120,6 +121,30 @@ describe('MysqlBinlog (MySQL integration)', () => {
         await expect(
             createSyncer({ tls: { ca: tls.rootCertificates[0] } })
         ).rejects.toThrow(/tls: failed to verify certificate/);
+    });
+
+    // Needs a server certificate the client can verify: scripts/test_integration.js
+    // starts MySQL with one and passes its CA in MYSQL_TLS_CA.
+    (process.env.MYSQL_TLS_CA ? test : test.skip)('streams events over a verified TLS binlog connection', async () => {
+        await conn.query('DROP TABLE IF EXISTS tls_tbl');
+        await conn.query('CREATE TABLE tls_tbl (id INT PRIMARY KEY, note VARCHAR(50))');
+
+        const syncer = await createSyncer({
+            tableRegexes: [`${MYSQL_CONFIG.database}\\.tls_tbl$`],
+            tls: { ca: fs.readFileSync(process.env.MYSQL_TLS_CA, 'utf8') },
+        });
+        const queue = createEventQueue(syncer);
+
+        await conn.query('INSERT INTO tls_tbl (id, note) VALUES (1, "over-tls")');
+        const ev = await queue.nextEvent();
+        expect(ev.insert).toEqual({ id: 1, note: 'over-tls' });
+
+        // The server sees the replication connection itself as encrypted.
+        const [rows] = await conn.query(
+            "SELECT CONNECTION_TYPE FROM performance_schema.threads WHERE PROCESSLIST_COMMAND LIKE 'Binlog Dump%'"
+        );
+        expect(rows.map((r) => r.CONNECTION_TYPE)).toContain('SSL/TLS');
+        expect(queue.errors).toEqual([]);
     });
 
     test('streams INSERT, UPDATE, and DELETE events with table metadata and binlogPosition', async () => {

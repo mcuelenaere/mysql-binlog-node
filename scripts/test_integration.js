@@ -1,5 +1,7 @@
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
@@ -54,6 +56,31 @@ async function waitForMysql(containerName, password, timeoutMs = 90000) {
     throw new Error(`Timed out waiting for MySQL container ${containerName}.\n${logs.stdout}\n${logs.stderr}`);
 }
 
+// Writes a throwaway CA and a server certificate signed by it for 127.0.0.1 and
+// localhost into a new directory, so the container can serve a certificate the
+// Go client verifies (MySQL's auto-generated one has no SAN).
+function generateCertificates() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'go-mysql-js-certs-'));
+    const openssl = (...args) => {
+        const res = run('openssl', args, { cwd: dir });
+        if (res.status !== 0) {
+            throw new Error(`openssl ${args[0]} failed:\n${res.stderr}`);
+        }
+    };
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+        '-subj', '/CN=go-mysql-js test CA', '-keyout', 'ca-key.pem', '-out', 'ca.pem',
+        '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign');
+    openssl('req', '-newkey', 'rsa:2048', '-nodes',
+        '-subj', '/CN=127.0.0.1', '-keyout', 'server-key.pem', '-out', 'server.csr');
+    fs.writeFileSync(path.join(dir, 'server.ext'), 'subjectAltName=IP:127.0.0.1,DNS:localhost\nextendedKeyUsage=serverAuth\n');
+    openssl('x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca-key.pem',
+        '-set_serial', '2', '-days', '1', '-extfile', 'server.ext', '-out', 'server.pem');
+    // mysqld runs as its own user inside the container and must read the mounted files.
+    fs.chmodSync(dir, 0o755);
+    fs.chmodSync(path.join(dir, 'server-key.pem'), 0o644);
+    return dir;
+}
+
 async function main() {
     const jestBin = path.join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'jest.cmd' : 'jest');
 
@@ -71,12 +98,14 @@ async function main() {
     const database = process.env.MYSQL_DATABASE || 'testdb';
     const port = await getFreePort();
     const containerName = `go-mysql-js-test-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const certDir = generateCertificates();
 
     console.log(`Starting disposable ${mysqlImage} container (${containerName}) on 127.0.0.1:${port}...`);
     const startRes = run('docker', [
         'run', '-d', '--rm',
         '--name', containerName,
         '-p', `127.0.0.1:${port}:3306`,
+        '-v', `${certDir}:/certs:ro`,
         '-e', `MYSQL_ROOT_PASSWORD=${password}`,
         '-e', `MYSQL_DATABASE=${database}`,
         mysqlImage,
@@ -84,9 +113,13 @@ async function main() {
         '--binlog-format=ROW',
         '--binlog-row-image=FULL',
         '--server-id=1',
+        '--ssl-ca=/certs/ca.pem',
+        '--ssl-cert=/certs/server.pem',
+        '--ssl-key=/certs/server-key.pem',
     ]);
     if (startRes.status !== 0) {
         console.error(startRes.stderr || startRes.stdout);
+        fs.rmSync(certDir, { recursive: true, force: true });
         process.exit(startRes.status ?? 1);
     }
 
@@ -104,12 +137,14 @@ async function main() {
                 MYSQL_USER: 'root',
                 MYSQL_PASSWORD: password,
                 MYSQL_DATABASE: database,
+                MYSQL_TLS_CA: path.join(certDir, 'ca.pem'),
             },
         });
         process.exitCode = testRes.status ?? 1;
     } finally {
         console.log(`Stopping container ${containerName}...`);
         run('docker', ['rm', '-f', containerName]);
+        fs.rmSync(certDir, { recursive: true, force: true });
     }
 }
 
