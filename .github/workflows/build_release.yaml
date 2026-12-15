@@ -80,19 +80,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    services:
-      mysql:
-        image: mysql:${{ matrix.mysql-version }}
-        env:
-          MYSQL_ROOT_PASSWORD: testpassword
-          MYSQL_DATABASE: testdb
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ptestpassword --silent"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -102,13 +89,11 @@ jobs:
         with:
           name: build
       - run: npm ci
+      # The script starts MySQL itself, with a generated TLS certificate the
+      # client can verify; a services container can't mount files from the job.
       - run: npm run test:integration
         env:
-          MYSQL_HOST: 127.0.0.1
-          MYSQL_PORT: 3306
-          MYSQL_USER: root
-          MYSQL_PASSWORD: testpassword
-          MYSQL_DATABASE: testdb
+          MYSQL_IMAGE: mysql:${{ matrix.mysql-version }}
 
   release:
     needs: [ test, integration ]
