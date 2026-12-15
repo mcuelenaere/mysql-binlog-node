@@ -13,6 +13,13 @@ export interface BinlogPosition {
     position: number;
 }
 
+export interface TlsConfig {
+    /** PEM-encoded CA certificate(s) to verify the server certificate against. Defaults to the system roots. */
+    ca?: string;
+    /** Name to verify the server certificate against. Defaults to `hostname`. */
+    serverName?: string;
+}
+
 export interface Config {
     hostname: string;
     port: number;
@@ -20,6 +27,8 @@ export interface Config {
     password: string;
     tableRegexes: string[];
     binlogPosition?: BinlogPosition;
+    /** Connect over TLS and verify the server certificate. Connects without TLS when omitted. */
+    tls?: TlsConfig;
 }
 
 export interface BinlogEvent {

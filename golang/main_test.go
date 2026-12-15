@@ -105,7 +105,7 @@ func TestParseMessagesConnectAndErrors(t *testing.T) {
 	input := strings.Join([]string{
 		`not-valid-json`,
 		`{"type":"unknown_cmd"}`,
-		`{"type":"connect","config":{"hostname":"127.0.0.1","port":3306,"username":"root","password":"pw","tableRegexes":["app\\.users"],"binlogPosition":{"name":"mysql-bin.000002","position":777}}}`,
+		`{"type":"connect","config":{"hostname":"127.0.0.1","port":3306,"username":"root","password":"pw","tableRegexes":["app\\.users"],"binlogPosition":{"name":"mysql-bin.000002","position":777},"tls":{"ca":"ca-pem","serverName":"db.example.com"}}}`,
 		``,
 	}, "\n")
 
@@ -147,6 +147,9 @@ func TestParseMessagesConnectAndErrors(t *testing.T) {
 	}
 	if connectMsg.Config.BinlogPosition == nil || connectMsg.Config.BinlogPosition.Name != "mysql-bin.000002" || connectMsg.Config.BinlogPosition.Pos != 777 {
 		t.Fatalf("unexpected binlogPosition: %+v", connectMsg.Config.BinlogPosition)
+	}
+	if connectMsg.Config.TLS == nil || *connectMsg.Config.TLS != (MysqlBinlogTLSConfig{CA: "ca-pem", ServerName: "db.example.com"}) {
+		t.Fatalf("unexpected tls: %+v", connectMsg.Config.TLS)
 	}
 
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")

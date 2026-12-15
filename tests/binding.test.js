@@ -31,4 +31,15 @@ describe('MysqlBinlog (unit)', () => {
             tableRegexes: ['Users'],
         })).rejects.toThrow(/dial tcp 127\.0\.0\.1:1: (connect|connectex).*refused/i);
     });
+
+    test('should reject a tls.ca without PEM certificates', async () => {
+        await expect(MysqlBinlog.create({
+            hostname: '127.0.0.1',
+            port: 1,
+            username: 'root',
+            password: 'password',
+            tableRegexes: ['Users'],
+            tls: { ca: 'not a pem' },
+        })).rejects.toThrow('tls.ca contains no valid PEM certificate');
+    });
 });

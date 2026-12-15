@@ -21,6 +21,12 @@ type MysqlBinlogConfig struct {
 	Password       string
 	TableRegexes   []string
 	BinlogPosition *mysql.Position
+	TLS            *MysqlBinlogTLSConfig
+}
+
+type MysqlBinlogTLSConfig struct {
+	CA         string `json:"ca"`
+	ServerName string `json:"serverName"`
 }
 
 func (c *MysqlBinlogConfig) UnmarshalJSON(data []byte) error {
@@ -30,12 +36,13 @@ func (c *MysqlBinlogConfig) UnmarshalJSON(data []byte) error {
 		Pos      *uint32 `json:"pos"`
 	}
 	type rawConfig struct {
-		Hostname       string       `json:"hostname"`
-		Port           uint16       `json:"port"`
-		Username       string       `json:"username"`
-		Password       string       `json:"password"`
-		TableRegexes   []string     `json:"tableRegexes"`
-		BinlogPosition *rawPosition `json:"binlogPosition"`
+		Hostname       string                `json:"hostname"`
+		Port           uint16                `json:"port"`
+		Username       string                `json:"username"`
+		Password       string                `json:"password"`
+		TableRegexes   []string              `json:"tableRegexes"`
+		BinlogPosition *rawPosition          `json:"binlogPosition"`
+		TLS            *MysqlBinlogTLSConfig `json:"tls"`
 	}
 
 	var raw rawConfig
@@ -48,6 +55,7 @@ func (c *MysqlBinlogConfig) UnmarshalJSON(data []byte) error {
 	c.Username = raw.Username
 	c.Password = raw.Password
 	c.TableRegexes = raw.TableRegexes
+	c.TLS = raw.TLS
 	c.BinlogPosition = nil
 	if raw.BinlogPosition != nil {
 		var pos uint32

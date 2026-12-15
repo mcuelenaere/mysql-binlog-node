@@ -1,10 +1,15 @@
 package main
 
 import (
-	"fmt"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"log"
 	"log/slog"
 	"math/bits"
+	"net"
+	"strconv"
+	"strings"
 
 	"github.com/go-mysql-org/go-mysql/canal"
 	"github.com/go-mysql-org/go-mysql/mysql"
@@ -237,11 +242,30 @@ type MysqlBinlogSyncer struct {
 	loggingEvents chan string
 }
 
+// newTLSConfig verifies the server certificate against ca (the system roots if
+// empty) and serverName (the hostname if empty).
+func newTLSConfig(c MysqlBinlogTLSConfig, hostname string) (*tls.Config, error) {
+	tlsConfig := &tls.Config{ServerName: c.ServerName}
+	if tlsConfig.ServerName == "" {
+		tlsConfig.ServerName = hostname
+	}
+	if c.CA != "" {
+		tlsConfig.RootCAs = x509.NewCertPool()
+		if !tlsConfig.RootCAs.AppendCertsFromPEM([]byte(c.CA)) {
+			return nil, errors.New("tls.ca contains no valid PEM certificate")
+		}
+	}
+	return tlsConfig, nil
+}
+
 func NewSyncer(config MysqlBinlogConfig) (*MysqlBinlogSyncer, error) {
 	loggingEvents := make(chan string, 100)
 
+	// Accept IPv6 literals with or without brackets ("::1" or "[::1]").
+	host := strings.Trim(config.Hostname, "[]")
+
 	canalCfg := canal.NewDefaultConfig()
-	canalCfg.Addr = fmt.Sprintf("%s:%d", config.Hostname, config.Port)
+	canalCfg.Addr = net.JoinHostPort(host, strconv.Itoa(int(config.Port)))
 	canalCfg.User = config.Username
 	canalCfg.Password = config.Password
 	canalCfg.Charset = "utf8mb4"
@@ -249,6 +273,13 @@ func NewSyncer(config MysqlBinlogConfig) (*MysqlBinlogSyncer, error) {
 	canalCfg.ParseTime = true
 	canalCfg.Dump = canal.DumpConfig{}
 	canalCfg.Logger = newChannelLogger(loggingEvents, &slog.HandlerOptions{Level: slog.LevelInfo})
+	if config.TLS != nil {
+		tlsConfig, err := newTLSConfig(*config.TLS, host)
+		if err != nil {
+			return nil, err
+		}
+		canalCfg.TLSConfig = tlsConfig
+	}
 
 	c, err := canal.NewCanal(canalCfg)
 	if err != nil {
