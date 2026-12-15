@@ -19,7 +19,7 @@ import (
 )
 
 // newTestCertificates returns a CA certificate (PEM) and a server certificate
-// signed by it for the DNS name "localhost".
+// signed by it for the DNS name "localhost" and the IP address ::1.
 func newTestCertificates(t *testing.T) (string, tls.Certificate) {
 	t.Helper()
 
@@ -53,6 +53,7 @@ func newTestCertificates(t *testing.T) (string, tls.Certificate) {
 		SerialNumber: big.NewInt(2),
 		Subject:      pkix.Name{CommonName: "localhost"},
 		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.IPv6loopback},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -181,22 +182,35 @@ func TestNewSyncerTLS(t *testing.T) {
 		}
 	})
 
-	t.Run("uses TLS for the query and binlog connections", func(t *testing.T) {
-		port, usedTLS := startServer(t, "127.0.0.1:0", serverTLS, binlogHandler{})
-		if _, err := NewSyncer(config("localhost", port, &MysqlBinlogTLSConfig{CA: caPEM})); err != nil {
-			t.Fatal(err)
-		}
-		for _, conn := range []string{"query", "binlog"} {
-			if !nextConnUsedTLS(t, usedTLS) {
-				t.Fatalf("expected the %s connection to use TLS", conn)
+	// The ::1 rows check that a bare or bracketed IPv6 literal gives a valid
+	// address and is verified against the certificate's IP SAN.
+	for _, tc := range []struct{ hostname, listen string }{
+		{"localhost", "127.0.0.1:0"},
+		{"::1", "[::1]:0"},
+		{"[::1]", "[::1]:0"},
+	} {
+		t.Run("uses TLS for the query and binlog connections to "+tc.hostname, func(t *testing.T) {
+			if ln, err := net.Listen("tcp", tc.listen); err != nil {
+				t.Skipf("cannot listen on %s: %v", tc.listen, err)
+			} else {
+				_ = ln.Close()
 			}
-		}
-	})
+			port, usedTLS := startServer(t, tc.listen, serverTLS, binlogHandler{})
+			if _, err := NewSyncer(config(tc.hostname, port, &MysqlBinlogTLSConfig{CA: caPEM})); err != nil {
+				t.Fatal(err)
+			}
+			for _, conn := range []string{"query", "binlog"} {
+				if !nextConnUsedTLS(t, usedTLS) {
+					t.Fatalf("expected the %s connection to use TLS", conn)
+				}
+			}
+		})
+	}
 
 	t.Run("rejects a certificate that does not name the host", func(t *testing.T) {
 		port, _ := startServer(t, "127.0.0.1:0", serverTLS, server.EmptyHandler{})
 		err := newSyncer(t, "127.0.0.1", port, &MysqlBinlogTLSConfig{CA: caPEM})
-		if !strings.Contains(err.Error(), "doesn't contain any IP SANs") {
+		if !strings.Contains(err.Error(), "certificate is valid for ::1, not 127.0.0.1") {
 			t.Fatalf("expected a hostname verification error, got %v", err)
 		}
 	})
