@@ -2,7 +2,7 @@ module mysql-binlog
 
 go 1.27.5
 
-require github.com/go-mysql-org/go-mysql v1.17.0
+require github.com/go-mysql-org/go-mysql v1.17.1
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
